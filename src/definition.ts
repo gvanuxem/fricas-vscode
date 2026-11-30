@@ -1,61 +1,192 @@
 import * as fs from 'async-file'
+import * as fsp from 'fs/promises'
 import * as path from 'path'
 import * as vscode from 'vscode'
+import { withLanguageClient } from './extension'
 import { FriCASExecutablesFeature } from './fricasexepath'
-import { g_connection, requestTypeCallTool } from './interactive/repl'
+import { g_connection } from './interactive/repl'
+
+interface DefinitionEntry {
+    origin: string
+    file: string
+    spadroot?: string
+}
+
+function escapeRegExp(s: string): string {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function findOperationLineInSpad(text: string, origin: string, op: string): number {
+    const cleanOrigin = origin.replace(/&$/, '')
+    const lines = text.split('\n')
+    const abbrevRe = new RegExp(`^\\s*\\)abbrev\\s+\\S+\\s+\\S+\\s+${escapeRegExp(cleanOrigin)}\\b`)
+    const anyAbbrevRe = /^\s*\)abbrev\s+/
+    const opEsc = escapeRegExp(op)
+    const opDefRe = new RegExp(`^\\s*${opEsc}\\s*(?:\\(|==)`)
+    const opSigRe = new RegExp(`^\\s*${opEsc}\\s*:`)
+
+    let originLine = -1
+    let endLine = lines.length
+    for (let i = 0; i < lines.length; i++) {
+        if (originLine === -1) {
+            if (abbrevRe.test(lines[i])) {
+                originLine = i
+            }
+        } else if (anyAbbrevRe.test(lines[i])) {
+            endLine = i
+            break
+        }
+    }
+
+    if (originLine === -1) {
+        return 0
+    }
+
+    let sigLine = -1
+    for (let i = originLine + 1; i < endLine; i++) {
+        if (opDefRe.test(lines[i])) {
+            return i
+        }
+        if (sigLine === -1 && opSigRe.test(lines[i])) {
+            sigLine = i
+        }
+    }
+
+    return sigLine !== -1 ? sigLine : originLine
+}
 
 export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
+    private constructorFileCache = new Map<string, string>()
+    private indexedDirs = new Set<string>()
+
     constructor(private fricasExecutablesFeature: FriCASExecutablesFeature) {}
+
+    private async indexAlgebraDir(algebraDir: string): Promise<void> {
+        if (this.indexedDirs.has(algebraDir) || !(await fs.exists(algebraDir))) {
+            return
+        }
+        this.indexedDirs.add(algebraDir)
+
+        try {
+            const entries = await fsp.readdir(algebraDir)
+            const abbrevGlobalRe = /^\s*\)abbrev\s+\S+\s+\S+\s+([^\s(]+)/gm
+            await Promise.all(entries.map(async (name) => {
+                if (!name.toLowerCase().endsWith('.spad')) { return }
+                const fullPath = path.join(algebraDir, name)
+                try {
+                    const content = await fs.readTextFile(fullPath)
+                    let m: RegExpExecArray | null
+                    abbrevGlobalRe.lastIndex = 0
+                    while ((m = abbrevGlobalRe.exec(content)) !== null) {
+                        if (m[1] && !this.constructorFileCache.has(m[1])) {
+                            this.constructorFileCache.set(m[1], fullPath)
+                        }
+                    }
+                } catch {
+                    // Ignore unreadable .spad files
+                }
+            }))
+        } catch {
+            // Ignore unreadable directory
+        }
+    }
+
+    private async resolveSpadPath(entry: DefinitionEntry): Promise<string | undefined> {
+        if (entry.file && path.isAbsolute(entry.file) && await fs.exists(entry.file)) {
+            return entry.file
+        }
+
+        const cleanOrigin = entry.origin.replace(/&$/, '')
+        const cached = this.constructorFileCache.get(cleanOrigin)
+        if (cached && await fs.exists(cached)) {
+            return cached
+        }
+
+        const algebraDirs: string[] = []
+        if (vscode.workspace.workspaceFolders) {
+            for (const folder of vscode.workspace.workspaceFolders) {
+                algebraDirs.push(path.join(folder.uri.fsPath, 'src', 'algebra'))
+            }
+        }
+        if (entry.spadroot) {
+            algebraDirs.push(path.join(entry.spadroot, 'src', 'algebra'))
+        }
+        const exe = await this.fricasExecutablesFeature.getActiveFriCASExecutableAsync()
+        if (exe) {
+            const baseRoot = await exe.getBaseRootFolderPathAsync()
+            algebraDirs.push(path.join(baseRoot, 'src', 'algebra'))
+        }
+
+        for (const dir of algebraDirs) {
+            await this.indexAlgebraDir(dir)
+        }
+
+        const indexed = this.constructorFileCache.get(cleanOrigin)
+        if (indexed && await fs.exists(indexed)) {
+            return indexed
+        }
+
+        return undefined
+    }
 
     async provideDefinition(
         document: vscode.TextDocument,
         position: vscode.Position,
         token: vscode.CancellationToken
-    ): Promise<vscode.Location | undefined> {
+    ): Promise<vscode.Location[]> {
         const wordRange = document.getWordRangeAtPosition(position)
-        if (!wordRange) { return undefined }
+        if (!wordRange || token.isCancellationRequested) {
+            return []
+        }
 
-        const word = document.getText(wordRange)
-        if (!/^[A-Z][A-Za-z0-9]*$/.test(word) || !g_connection || token.isCancellationRequested) {
-            return undefined
+        const word = document.getText(wordRange).trim()
+        if (!word) {
+            return []
         }
 
         try {
-            const res = await g_connection.sendRequest(requestTypeCallTool, {
-                name: 'evaluate',
-                arguments: { expression: `)lisp (GETDATABASE (INTERN "${word}" "BOOT") 'SOURCEFILE)` }
-            })
-            const raw = res?.content?.[0]?.text ?? ''
-            const match = raw.match(/"([^"]+\.spad)"/i)
-            if (!match || !match[1]) {
-                return undefined
+            let entries = await withLanguageClient(
+                async languageClient => {
+                    return await languageClient.sendRequest<DefinitionEntry[]>('repl/getDefinitions', { word })
+                },
+                () => undefined
+            )
+            if ((!entries || entries.length === 0) && g_connection) {
+                entries = await g_connection.sendRequest<DefinitionEntry[]>(
+                    'repl/getDefinitions',
+                    { word }
+                )
+            }
+            if (!Array.isArray(entries) || entries.length === 0) {
+                return []
             }
 
-            const exe = await this.fricasExecutablesFeature.getActiveFriCASExecutableAsync()
-            if (!exe) { return undefined }
+            const fileCache = new Map<string, string>()
+            const locations: vscode.Location[] = []
+            const seenLoc = new Set<string>()
 
-            const baseRoot = await exe.getBaseRootFolderPathAsync()
-            const candidates = [
-                path.join(baseRoot, 'src', 'algebra', match[1]),
-                path.join(baseRoot, 'share', 'spad', match[1]),
-                match[1]
-            ]
+            for (const entry of entries) {
+                if (token.isCancellationRequested) { break }
+                const resolved = await this.resolveSpadPath(entry)
+                if (!resolved) { continue }
 
-            for (const candidate of candidates) {
-                if (await fs.exists(candidate)) {
-                    const uri = vscode.Uri.file(candidate)
-                    const text = await fs.readTextFile(candidate)
-                    const lineIdx = text.split('\n').findIndex(l =>
-                        new RegExp(`^\\s*\\)abbrev\\s+\\S+\\s+\\S+\\s+${word}\\b`).test(l)
-                    )
-                    const pos = new vscode.Position(Math.max(0, lineIdx), 0)
-                    return new vscode.Location(uri, pos)
+                let text = fileCache.get(resolved)
+                if (text === undefined) {
+                    text = await fs.readTextFile(resolved)
+                    fileCache.set(resolved, text)
+                }
+
+                const line = findOperationLineInSpad(text, entry.origin, word)
+                const key = `${resolved}:${line}`
+                if (!seenLoc.has(key)) {
+                    seenLoc.add(key)
+                    locations.push(new vscode.Location(vscode.Uri.file(resolved), new vscode.Position(line, 0)))
                 }
             }
-        } catch {
-            // Ignore definition lookup failures
-        }
 
-        return undefined
+            return locations
+        } catch {
+            return []
+        }
     }
 }

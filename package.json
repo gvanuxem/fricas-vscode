@@ -2,7 +2,7 @@
     "name": "language-fricas",
     "displayName": "FriCAS",
     "description": "FriCAS Language Support",
-    "version": "1.0.0-alpha",
+    "version": "1.0.1",
     "preview": true,
     "publisher": "gvanuxem",
     "engines": {

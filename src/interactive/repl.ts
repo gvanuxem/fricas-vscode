@@ -251,7 +251,7 @@ class FriCASPseudoTerminal implements vscode.Pseudoterminal {
     private async handleTabCompletion() {
         if (!g_connection) { return }
         const prefix = this.inputBuffer.slice(0, this.cursorIndex)
-        const match = prefix.match(/([A-Za-z0-9_?!%]+)$/)
+        const match = prefix.match(/(\)?[A-Za-z0-9_?!%]+)$/)
         if (!match) { return }
         const stem = match[1]
         try {

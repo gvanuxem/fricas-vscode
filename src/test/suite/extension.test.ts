@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as ext from '../../extension'
 import { parseDiagnosticLines } from '../../compiler'
+import { findOperationLineInSpad } from '../../definition'
 import { DocumentationViewProvider } from '../../docbrowser/documentation'
 import { inferSpadConstructorAtLine } from '../../interactive/modules'
 import { continuationRegex, countUnclosedBrackets } from '../../outline'
@@ -212,6 +213,31 @@ suite('FriCAS Module Detection', () => {
     test('falls back to Main when no )abbrev is above cursor', () => {
         const lines = ['x := 1 + 1', 'y := x * 2']
         assert.strictEqual(inferSpadConstructorAtLine(i => lines[i], 1), 'Main')
+    })
+})
+
+suite('FriCAS Operation Definition Lookup', () => {
+    const sampleSpad = [
+        ')abbrev category MATCAT MatrixCategory',
+        'MatrixCategory(R, Row, Col) : Category == Definition where',
+        '    determinant : % -> R',
+        '  add',
+        '    determinant(m) == 0',
+        ')abbrev domain MATRIX Matrix',
+        'Matrix(R) : Exports == Implementation where',
+        '    determinant : % -> R'
+    ].join('\n')
+
+    test('finds operation implementation line within its origin constructor', () => {
+        assert.strictEqual(findOperationLineInSpad(sampleSpad, 'MatrixCategory', 'determinant'), 4)
+    })
+
+    test('falls back to signature line when implementation is absent in origin', () => {
+        assert.strictEqual(findOperationLineInSpad(sampleSpad, 'Matrix', 'determinant'), 7)
+    })
+
+    test('handles default package & suffix in origin constructor', () => {
+        assert.strictEqual(findOperationLineInSpad(sampleSpad, 'MatrixCategory&', 'determinant'), 4)
     })
 })
 

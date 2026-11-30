@@ -2,7 +2,7 @@
 
 [![FriCAS VS Code extension](https://github.com/gvanuxem/fricas-vscode/actions/workflows/main.yml/badge.svg)](https://github.com/gvanuxem/fricas-vscode/actions/workflows/main.yml)
 
-This [VS Code](https://code.visualstudio.com) like extension provides support for the [FriCAS Computer Algebra System](https://fricas.github.io/). This extension is also compatible with [Google®  Antigravity IDE](https://antigravity.google/)
+This [VS Code](https://code.visualstudio.com) (and forks) extension provides support for the [FriCAS Computer Algebra System](https://fricas.github.io/).
 
 
 ![Capture1](https://github.com/user-attachments/assets/6bf2fd53-3b26-403d-8ce7-bae964ac98c0)
@@ -71,10 +71,10 @@ The extension currently provides:
 * ``work in progress`` FriCAS specific commands
 * ``done`` integrated FriCAS REPL (require FriCAS with MCP support)
 * ``done`` Jupyter Notebooks support (require FriCAS with MCP support and [jfricas](https://github.com/fricas/jfricas))
-* ``done`` basic code completion
+* ``done`` code completion
 * ``done`` documentation navigation/search
 * ``done`` hover help (require FriCAS with MCP support)
-* ``done`` basic code navigation
+* ``done`` code navigation
 * ``done`` integrated plots (require jlFriCAS with MCP support)
 
 
