@@ -36,5 +36,5 @@ jobs:
       if: github.ref == 'refs/heads/main' && github.event_name == 'push'
       uses: actions/upload-artifact@v7
       with:
-        name: language-fricas
+        name: language-fricas-${{ matrix.node-version }}.vsix
         path: language-fricas-${{ matrix.node-version }}.vsix

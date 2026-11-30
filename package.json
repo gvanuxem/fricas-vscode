@@ -2,8 +2,8 @@
     "name": "language-fricas",
     "displayName": "FriCAS",
     "description": "FriCAS Language Support",
-    "version": "1.0.1",
-    "preview": true,
+    "version": "1.0.0",
+    "preview": false,
     "publisher": "gvanuxem",
     "engines": {
         "vscode": "^1.78.0"
