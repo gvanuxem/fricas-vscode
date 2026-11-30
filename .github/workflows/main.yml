@@ -22,10 +22,19 @@ jobs:
       with:
         node-version: ${{ matrix.node-version }}
 
-    - name: Build, lint, and test
+    - name: Build, lint, test and package
       run: |
         npm install
         npm run compile-dry-run
         npm run eslint-dry-run
         npm run test:unit
         npx webpack
+        sudo npm install -g @vscode/vsce
+        vsce package
+        mv language-fricas-1.0.1.vsix  language-fricas-${{ matrix.node-version }}.vsix
+    - name: Publish
+      if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+      uses: actions/upload-artifact@v7
+      with:
+        name: language-fricas
+        path: language-fricas-${{ matrix.node-version }}.vsix
