@@ -27,7 +27,7 @@ This [VS Code](https://code.visualstudio.com) (and forks) extension provides sup
     * Run `vsce package`
 
 ### Installing FriCAS/VSCode extension
-1. Install FriCAS for your platform: https://github.com/fricas/fricas/releases/
+1. Install jlFriCAS for your platform: https://github.com/gvanuxem/jlfricas
 2. Install VS Code for your platform: https://code.visualstudio.com/download or
     install the open source version, on a Debian-based system issue
     <code>sudo apt install code-oss</code> in a terminal. At the end of this step you
