@@ -146,14 +146,6 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
             }
         }
 
-        if (document && document.uri.scheme === 'file' && document.fileName.toLowerCase().endsWith('.spad')) {
-            addDir(path.dirname(document.fileName))
-        }
-        if (vscode.workspace.workspaceFolders) {
-            for (const folder of vscode.workspace.workspaceFolders) {
-                addDir(path.join(folder.uri.fsPath, 'src', 'algebra'))
-            }
-        }
         if (spadroot) {
             addDir(path.join(spadroot, 'src', 'algebra'))
         }
@@ -161,6 +153,14 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
         if (exe) {
             const baseRoot = await exe.getBaseRootFolderPathAsync()
             addDir(path.join(baseRoot, 'src', 'algebra'))
+        }
+        if (vscode.workspace.workspaceFolders) {
+            for (const folder of vscode.workspace.workspaceFolders) {
+                addDir(path.join(folder.uri.fsPath, 'src', 'algebra'))
+            }
+        }
+        if (document && document.uri.scheme === 'file' && document.fileName.toLowerCase().endsWith('.spad')) {
+            addDir(path.dirname(document.fileName))
         }
 
         return dirs
@@ -216,11 +216,6 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
             }
         }
 
-        if (document.uri.scheme === 'file') {
-            seenBasenames.add(path.basename(document.fileName).toLowerCase())
-            scanText(document.fileName, document.getText())
-        }
-
         const algebraDirs = await this.getAlgebraDirs(document, spadroot)
         for (const dir of algebraDirs) {
             if (token.isCancellationRequested) { break }
@@ -245,6 +240,14 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
                 }
             } catch {
                 // Ignore unreadable directory
+            }
+        }
+
+        if (document.uri.scheme === 'file') {
+            const docBase = path.basename(document.fileName).toLowerCase()
+            if (!seenBasenames.has(docBase)) {
+                seenBasenames.add(docBase)
+                scanText(document.fileName, document.getText())
             }
         }
 
