@@ -61,7 +61,7 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 }
 
 export function activate(context: vscode.ExtensionContext, fricasExecutablesFeature?: FriCASExecutablesFeature) {
-    const provider = new DocumentationViewProvider(context)
+    const provider = new DocumentationViewProvider(context, fricasExecutablesFeature)
 
     context.subscriptions.push(
         registerCommand('language-fricas.show-documentation-pane', () => provider.showDocumentationPane()),
@@ -112,6 +112,7 @@ export function activate(context: vscode.ExtensionContext, fricasExecutablesFeat
 export class DocumentationViewProvider implements vscode.WebviewViewProvider, vscode.HoverProvider {
     private view?: vscode.WebviewView
     private context: vscode.ExtensionContext
+    private fricasExecutablesFeature?: FriCASExecutablesFeature
 
     private backStack = Array<string>() // also keep current page
     private forwardStack = Array<string>()
@@ -119,11 +120,20 @@ export class DocumentationViewProvider implements vscode.WebviewViewProvider, vs
     private viewReadyResolve?: () => void
     private viewReadyPromise: Promise<void>
 
-    constructor(context) {
+    constructor(context: vscode.ExtensionContext, fricasExecutablesFeature?: FriCASExecutablesFeature) {
         this.context = context
+        this.fricasExecutablesFeature = fricasExecutablesFeature
         this.viewReadyPromise = new Promise(resolve => {
             this.viewReadyResolve = resolve
         })
+    }
+
+    private async findConstructorSource(word: string): Promise<{ file: string, line: number } | undefined> {
+        if (!/^[A-Z][A-Za-z0-9]*$/.test(word)) {
+            return undefined
+        }
+        const dirs = await collectAlgebraDirs(this.fricasExecutablesFeature, vscode.window.activeTextEditor?.document)
+        return findConstructorLocation(word, dirs)
     }
 
     resolveWebviewView(view: vscode.WebviewView, context: vscode.WebviewViewResolveContext) {
@@ -161,7 +171,11 @@ export class DocumentationViewProvider implements vscode.WebviewViewProvider, vs
 
         const mdString = new vscode.MarkdownString(this.formatOperationDocResult(docAsMD))
         const commandUri = vscode.Uri.parse(`command:language-fricas.search-word?${encodeURIComponent(JSON.stringify({ searchTerm: word }))}`)
-        mdString.appendMarkdown(`\n\n---\n\n[Show in Documentation Pane](${commandUri.toString()})`)
+        const loc = await this.findConstructorSource(word)
+        const sourceLink = loc
+            ? ` &nbsp;|&nbsp; [Open \`${path.basename(loc.file)}:${loc.line + 1}\`](${constructCommandString('language-fricas.open-constructor', { constructor: word })})`
+            : ''
+        mdString.appendMarkdown(`\n\n---\n\n[Show in Documentation Pane](${commandUri.toString()})${sourceLink}`)
         mdString.isTrusted = true
         return new vscode.Hover(mdString, wordRange)
     }
@@ -197,8 +211,12 @@ export class DocumentationViewProvider implements vscode.WebviewViewProvider, vs
         this.setHTML(this.createWebviewHTML('### Searching for documentation...', word), false)
 
         const docAsMD = await this.getDocumentationFromWord(word)
+        const loc = docAsMD ? await this.findConstructorSource(word) : undefined
+        const fullDocMD = docAsMD && loc
+            ? `${docAsMD}\n\n- **Source**: [\`${word}\` (\`${path.basename(loc.file)}:${loc.line + 1}\`)](${constructCommandString('language-fricas.open-constructor', { constructor: word })})`
+            : docAsMD
         this.forwardStack = []
-        const html = this.createWebviewHTML(docAsMD || `No documentation found for \`${word}\`.`, word)
+        const html = this.createWebviewHTML(fullDocMD || `No documentation found for \`${word}\`.`, word)
         this.setHTML(html)
     }
 
@@ -492,7 +510,11 @@ export class DocumentationViewProvider implements vscode.WebviewViewProvider, vs
             if (inWhere) {
                 const whereEntry = line.match(/^\s+([^:\s]+)\s*:\s*(.+)$/)
                 if (whereEntry) {
-                    out.push(`  - \`${whereEntry[1]}\` : \`${whereEntry[2].trim()}\``)
+                    const constraint = whereEntry[2].trim().replace(/\b([A-Z][A-Za-z0-9]+)\b/g, (match) => {
+                        if (match === 'Join') { return match }
+                        return `[\`${match}\`](${constructCommandString('language-fricas.open-constructor', { constructor: match })})`
+                    })
+                    out.push(`  - \`${whereEntry[1]}\` : ${constraint}`)
                     continue
                 }
                 if (line.trim() === '') {
@@ -522,9 +544,13 @@ export class DocumentationViewProvider implements vscode.WebviewViewProvider, vs
         this.setHTML(this.createWebviewHTML('### Searching for documentation...', word), false)
 
         const docAsMD = await this.getDocumentation(editor)
+        const loc = docAsMD && word ? await this.findConstructorSource(word) : undefined
+        const fullDocMD = docAsMD && loc
+            ? `${docAsMD}\n\n- **Source**: [\`${word}\` (\`${path.basename(loc.file)}:${loc.line + 1}\`)](${constructCommandString('language-fricas.open-constructor', { constructor: word })})`
+            : docAsMD
 
         this.forwardStack = [] // initialize forward page stack for manual search
-        const html = this.createWebviewHTML(docAsMD || 'No documentation found at current position.', word)
+        const html = this.createWebviewHTML(fullDocMD || 'No documentation found at current position.', word)
         this.setHTML(html)
     }
 
