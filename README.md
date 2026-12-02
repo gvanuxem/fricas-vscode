@@ -13,7 +13,7 @@ This [VS Code](https://code.visualstudio.com) (and forks) extension provides sup
 
 ## Code navigation
 
-![Capture3](https://github.com/user-attachments/assets/67616af3-b0d3-4d6b-a499-81e305e5de6d)
+![Capture3](https://github.com/user-attachments/assets/52a95ce2-a6a2-42d9-8117-aac7d8385aae)
 
 ## Jupyter Notebooks support
 
