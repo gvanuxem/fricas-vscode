@@ -253,5 +253,18 @@ suite('FriCAS Operation Definition Lookup', () => {
         ].join('\n')
         assert.strictEqual(findOperationLineInSpad(callAndDef, 'JLUtilityFunctions', 'jlEvalString'), 7)
     })
+
+    test('strict mode returns -1 for alias/inherited origins without own definition or signature', () => {
+        const aliasSpad = [
+            ')abbrev domain NARB NMArbField',
+            'NMArbField(p) : Exports == Implementation where',
+            '  Implementation ==> add',
+            '    atan(x) == junfunc("atan", x)',
+            ')abbrev domain NRB NMRealBall',
+            'NMRealBall() == NMArbField(256)'
+        ].join('\n')
+        assert.strictEqual(findOperationLineInSpad(aliasSpad, 'NMRealBall', 'atan', true), -1)
+        assert.strictEqual(findOperationLineInSpad(aliasSpad, 'NMArbField', 'atan', true), 3)
+    })
 })
 

@@ -56,7 +56,7 @@ function isSpadOperationDefAt(lines: string[], startIndex: number, endLine: numb
     return false
 }
 
-export function findOperationLineInSpad(text: string, origin: string, op: string): number {
+export function findOperationLineInSpad(text: string, origin: string, op: string, strict = false): number {
     const cleanOrigin = origin.replace(/&$/, '')
     const lines = text.split('\n')
     const abbrevRe = new RegExp(`^\\s*\\)abbrev\\s+\\S+\\s+\\S+\\s+${escapeRegExp(cleanOrigin)}\\b`)
@@ -78,7 +78,7 @@ export function findOperationLineInSpad(text: string, origin: string, op: string
     }
 
     if (originLine === -1) {
-        return 0
+        return strict ? -1 : 0
     }
 
     let sigLine = -1
@@ -91,7 +91,10 @@ export function findOperationLineInSpad(text: string, origin: string, op: string
         }
     }
 
-    return sigLine !== -1 ? sigLine : originLine
+    if (sigLine !== -1) {
+        return sigLine
+    }
+    return strict ? -1 : originLine
 }
 
 export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
@@ -271,7 +274,9 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
 
             const fileCache = new Map<string, string>()
             const locations: vscode.Location[] = []
+            const originFallbackLocations: vscode.Location[] = []
             const seenLoc = new Set<string>()
+            const seenFallback = new Set<string>()
 
             for (const entry of entries) {
                 if (token.isCancellationRequested) { break }
@@ -284,19 +289,34 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
                     fileCache.set(resolved, text)
                 }
 
-                const line = findOperationLineInSpad(text, entry.origin, word)
-                const key = `${resolved}:${line}`
-                if (!seenLoc.has(key)) {
-                    seenLoc.add(key)
-                    locations.push(new vscode.Location(vscode.Uri.file(resolved), new vscode.Position(line, 0)))
+                const line = findOperationLineInSpad(text, entry.origin, word, true)
+                if (line !== -1) {
+                    const key = `${resolved}:${line}`
+                    if (!seenLoc.has(key)) {
+                        seenLoc.add(key)
+                        locations.push(new vscode.Location(vscode.Uri.file(resolved), new vscode.Position(line, 0)))
+                    }
+                } else {
+                    const fallbackLine = findOperationLineInSpad(text, entry.origin, word, false)
+                    const key = `${resolved}:${fallbackLine}`
+                    if (!seenFallback.has(key)) {
+                        seenFallback.add(key)
+                        originFallbackLocations.push(new vscode.Location(vscode.Uri.file(resolved), new vscode.Position(fallbackLine, 0)))
+                    }
                 }
             }
 
-            if (locations.length === 0 && !token.isCancellationRequested) {
+            if (locations.length > 0) {
+                return locations
+            }
+            if (originFallbackLocations.length > 0) {
+                return originFallbackLocations
+            }
+            if (!token.isCancellationRequested) {
                 return await this.findFallbackDefinitions(document, word, token)
             }
 
-            return locations
+            return []
         } catch {
             return []
         }
