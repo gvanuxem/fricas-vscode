@@ -16,13 +16,52 @@ function escapeRegExp(s: string): string {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+function isSpadOperationDefAt(lines: string[], startIndex: number, endLine: number, opEsc: string): boolean {
+    const line = lines[startIndex]
+    if (new RegExp(`^\\s*${opEsc}\\s*(?:==|==>)`).test(line)) {
+        return true
+    }
+    if (!new RegExp(`^\\s*${opEsc}\\s*\\(`).test(line)) {
+        return false
+    }
+
+    let depth = 0
+    let inString = false
+    const limit = Math.min(endLine, startIndex + 10)
+    for (let j = startIndex; j < limit; j++) {
+        const cur = lines[j]
+        for (let k = 0; k < cur.length; k++) {
+            const ch = cur[k]
+            if (ch === '"') {
+                inString = !inString
+            } else if (!inString) {
+                if (ch === '(') {
+                    depth++
+                } else if (ch === ')') {
+                    depth--
+                    if (depth <= 0) {
+                        const rest = cur.slice(k + 1)
+                        if (/==/.test(rest)) {
+                            return true
+                        }
+                        if (j + 1 < endLine && /^\s*==/.test(lines[j + 1])) {
+                            return true
+                        }
+                        return false
+                    }
+                }
+            }
+        }
+    }
+    return false
+}
+
 export function findOperationLineInSpad(text: string, origin: string, op: string): number {
     const cleanOrigin = origin.replace(/&$/, '')
     const lines = text.split('\n')
     const abbrevRe = new RegExp(`^\\s*\\)abbrev\\s+\\S+\\s+\\S+\\s+${escapeRegExp(cleanOrigin)}\\b`)
     const anyAbbrevRe = /^\s*\)abbrev\s+/
     const opEsc = escapeRegExp(op)
-    const opDefRe = new RegExp(`^\\s*${opEsc}\\s*(?:\\(|==)`)
     const opSigRe = new RegExp(`^\\s*${opEsc}\\s*:`)
 
     let originLine = -1
@@ -44,7 +83,7 @@ export function findOperationLineInSpad(text: string, origin: string, op: string
 
     let sigLine = -1
     for (let i = originLine + 1; i < endLine; i++) {
-        if (opDefRe.test(lines[i])) {
+        if (isSpadOperationDefAt(lines, i, endLine, opEsc)) {
             return i
         }
         if (sigLine === -1 && opSigRe.test(lines[i])) {
@@ -91,7 +130,37 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
         }
     }
 
-    private async resolveSpadPath(entry: DefinitionEntry): Promise<string | undefined> {
+    private async getAlgebraDirs(document?: vscode.TextDocument, spadroot?: string): Promise<string[]> {
+        const dirs: string[] = []
+        const seen = new Set<string>()
+        const addDir = (d: string | undefined) => {
+            if (d && !seen.has(d)) {
+                seen.add(d)
+                dirs.push(d)
+            }
+        }
+
+        if (document && document.uri.scheme === 'file' && document.fileName.toLowerCase().endsWith('.spad')) {
+            addDir(path.dirname(document.fileName))
+        }
+        if (vscode.workspace.workspaceFolders) {
+            for (const folder of vscode.workspace.workspaceFolders) {
+                addDir(path.join(folder.uri.fsPath, 'src', 'algebra'))
+            }
+        }
+        if (spadroot) {
+            addDir(path.join(spadroot, 'src', 'algebra'))
+        }
+        const exe = await this.fricasExecutablesFeature.getActiveFriCASExecutableAsync()
+        if (exe) {
+            const baseRoot = await exe.getBaseRootFolderPathAsync()
+            addDir(path.join(baseRoot, 'src', 'algebra'))
+        }
+
+        return dirs
+    }
+
+    private async resolveSpadPath(entry: DefinitionEntry, document?: vscode.TextDocument): Promise<string | undefined> {
         if (entry.file && path.isAbsolute(entry.file) && await fs.exists(entry.file)) {
             return entry.file
         }
@@ -102,21 +171,7 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
             return cached
         }
 
-        const algebraDirs: string[] = []
-        if (vscode.workspace.workspaceFolders) {
-            for (const folder of vscode.workspace.workspaceFolders) {
-                algebraDirs.push(path.join(folder.uri.fsPath, 'src', 'algebra'))
-            }
-        }
-        if (entry.spadroot) {
-            algebraDirs.push(path.join(entry.spadroot, 'src', 'algebra'))
-        }
-        const exe = await this.fricasExecutablesFeature.getActiveFriCASExecutableAsync()
-        if (exe) {
-            const baseRoot = await exe.getBaseRootFolderPathAsync()
-            algebraDirs.push(path.join(baseRoot, 'src', 'algebra'))
-        }
-
+        const algebraDirs = await this.getAlgebraDirs(document, entry.spadroot)
         for (const dir of algebraDirs) {
             await this.indexAlgebraDir(dir)
         }
@@ -127,6 +182,59 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
         }
 
         return undefined
+    }
+
+    private async findFallbackDefinitions(
+        document: vscode.TextDocument,
+        word: string,
+        token: vscode.CancellationToken
+    ): Promise<vscode.Location[]> {
+        const opEsc = escapeRegExp(word)
+        const quickRe = new RegExp(`^\\s*${opEsc}\\s*(?:\\(|==)`, 'm')
+        const locations: vscode.Location[] = []
+        const seenLoc = new Set<string>()
+
+        const scanText = (filePath: string, text: string) => {
+            if (!quickRe.test(text)) { return }
+            const lines = text.split('\n')
+            for (let i = 0; i < lines.length; i++) {
+                if (isSpadOperationDefAt(lines, i, lines.length, opEsc)) {
+                    const key = `${filePath}:${i}`
+                    if (!seenLoc.has(key)) {
+                        seenLoc.add(key)
+                        locations.push(new vscode.Location(vscode.Uri.file(filePath), new vscode.Position(i, 0)))
+                    }
+                }
+            }
+        }
+
+        if (document.uri.scheme === 'file') {
+            scanText(document.fileName, document.getText())
+        }
+
+        const algebraDirs = await this.getAlgebraDirs(document)
+        for (const dir of algebraDirs) {
+            if (token.isCancellationRequested) { break }
+            if (!(await fs.exists(dir))) { continue }
+            try {
+                const entries = await fsp.readdir(dir)
+                await Promise.all(entries.map(async (name) => {
+                    if (!name.toLowerCase().endsWith('.spad')) { return }
+                    const fullPath = path.join(dir, name)
+                    if (fullPath === document.fileName) { return }
+                    try {
+                        const content = await fs.readTextFile(fullPath)
+                        scanText(fullPath, content)
+                    } catch {
+                        // Ignore unreadable .spad files
+                    }
+                }))
+            } catch {
+                // Ignore unreadable directory
+            }
+        }
+
+        return locations
     }
 
     async provideDefinition(
@@ -158,7 +266,7 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
                 )
             }
             if (!Array.isArray(entries) || entries.length === 0) {
-                return []
+                return await this.findFallbackDefinitions(document, word, token)
             }
 
             const fileCache = new Map<string, string>()
@@ -167,7 +275,7 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
 
             for (const entry of entries) {
                 if (token.isCancellationRequested) { break }
-                const resolved = await this.resolveSpadPath(entry)
+                const resolved = await this.resolveSpadPath(entry, document)
                 if (!resolved) { continue }
 
                 let text = fileCache.get(resolved)
@@ -182,6 +290,10 @@ export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
                     seenLoc.add(key)
                     locations.push(new vscode.Location(vscode.Uri.file(resolved), new vscode.Position(line, 0)))
                 }
+            }
+
+            if (locations.length === 0 && !token.isCancellationRequested) {
+                return await this.findFallbackDefinitions(document, word, token)
             }
 
             return locations

@@ -239,5 +239,19 @@ suite('FriCAS Operation Definition Lookup', () => {
     test('handles default package & suffix in origin constructor', () => {
         assert.strictEqual(findOperationLineInSpad(sampleSpad, 'MatrixCategory&', 'determinant'), 4)
     })
+
+    test('skips operation call lines and jumps to == definition', () => {
+        const callAndDef = [
+            ')abbrev package JUF JLUtilityFunctions',
+            'JLUtilityFunctions() : Exports == Implementation where',
+            '  Exports ==> with',
+            '    jlEvalString : String -> Void',
+            '  Implementation ==> add',
+            '    jlDefined?(str) ==',
+            '      jlEvalString(concat(["isdefined(", str, ")"]))',
+            '    jlEvalString(s : String) : Void == jl_eval_string(s)$Lisp'
+        ].join('\n')
+        assert.strictEqual(findOperationLineInSpad(callAndDef, 'JLUtilityFunctions', 'jlEvalString'), 7)
+    })
 })
 
