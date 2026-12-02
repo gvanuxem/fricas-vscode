@@ -266,5 +266,15 @@ suite('FriCAS Operation Definition Lookup', () => {
         assert.strictEqual(findOperationLineInSpad(aliasSpad, 'NMRealBall', 'atan', true), -1)
         assert.strictEqual(findOperationLineInSpad(aliasSpad, 'NMArbField', 'atan', true), 3)
     })
+
+    test('matches juxtaposition operation definitions like acos x == ...', () => {
+        const juxtaSpad = [
+            ')abbrev domain SF DoubleFloat',
+            'DoubleFloat() : Exports == Implementation where',
+            '  Implementation ==> add',
+            '    acos x == checkComplex ACOS(x)$Lisp'
+        ].join('\n')
+        assert.strictEqual(findOperationLineInSpad(juxtaSpad, 'DoubleFloat', 'acos', true), 3)
+    })
 })
 

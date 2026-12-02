@@ -256,7 +256,7 @@ class FriCASPseudoTerminal implements vscode.Pseudoterminal {
         const stem = match[1]
         try {
             const items = await g_connection.sendRequest<vscode.CompletionItem[]>(
-                'repl/getcompletions',
+                'repl/getCompletions',
                 { line: prefix, mod: 'Main' }
             )
             if (!items || items.length === 0) { return }

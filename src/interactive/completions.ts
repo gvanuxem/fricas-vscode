@@ -41,7 +41,7 @@ const requestTypeGetCompletionItems = new rpc.RequestType<
     { line: string, mod: string }, // input type
     vscode.CompletionItem[], // return type
     void
->('repl/getcompletions')
+>('repl/getCompletions')
 
 function completionItemProvider(conn: MessageConnection): vscode.CompletionItemProvider {
     return {
