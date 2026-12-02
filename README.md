@@ -7,10 +7,17 @@ This [VS Code](https://code.visualstudio.com) (and forks) extension provides sup
 
 ![Capture1](https://github.com/user-attachments/assets/6bf2fd53-3b26-403d-8ce7-bae964ac98c0)
 
+## Documentation
+
+![Capture2](https://github.com/user-attachments/assets/86c314f7-e4c1-4437-80c1-7c2e43fef1d1)
+
+## Code navigation
+
+![Capture3](https://github.com/user-attachments/assets/67616af3-b0d3-4d6b-a499-81e305e5de6d)
 
 ## Jupyter Notebooks support
 
-![Capture2](https://github.com/user-attachments/assets/fe5b5ca3-eea4-49c2-b797-3ee341dd57e8)
+![Capture4](https://github.com/user-attachments/assets/fe5b5ca3-eea4-49c2-b797-3ee341dd57e8)
 
 
 ## Getting started
