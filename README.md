@@ -8,11 +8,11 @@ This [VS Code](https://code.visualstudio.com) (and forks) extension provides sup
 
 ## Documentation
 
-![Capture2](https://github.com/user-attachments/assets/86c314f7-e4c1-4437-80c1-7c2e43fef1d1)
+![Capture2](https://github.com/user-attachments/assets/1b5451ef-d404-4427-9780-dbd51488a369)
 
 ## Code navigation
 
-![Capture3](https://github.com/user-attachments/assets/52a95ce2-a6a2-42d9-8117-aac7d8385aae)
+![Capture3](https://github.com/user-attachments/assets/92ee4244-98a5-4ff5-ae0e-c0b444918b6a)
 
 ## Jupyter Notebooks support
 
