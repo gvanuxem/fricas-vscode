@@ -2,8 +2,7 @@
 
 [![FriCAS VS Code extension](https://github.com/gvanuxem/fricas-vscode/actions/workflows/main.yml/badge.svg)](https://github.com/gvanuxem/fricas-vscode/actions/workflows/main.yml)
 
-This [VS Code](https://code.visualstudio.com) (and forks) extension provides support for the [FriCAS Computer Algebra System](https://fricas.github.io/).
-
+This [VS Code](https://code.visualstudio.com) (and forks) extension provides support for the [FriCAS Computer Algebra System](https://fricas.github.io/). A lot of features require [jlFriCAS](https://github.com/gvanuxem/jlfricas) though, jlFriCAS includes a [Julia](https://julialang.org/) interface. See below.
 
 ![Capture1](https://github.com/user-attachments/assets/6bf2fd53-3b26-403d-8ce7-bae964ac98c0)
 
