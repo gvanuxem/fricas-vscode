@@ -78,7 +78,7 @@ export async function activate(context: vscode.ExtensionContext) {
         )
 
         repl.activate(context, g_fricasExecutablesFeature)
-        documentation.activate(context)
+        documentation.activate(context, g_fricasExecutablesFeature)
         tasks.activate(context, g_fricasExecutablesFeature)
         compiler.activate(context)
         smallcommands.activate(context)

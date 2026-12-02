@@ -100,6 +100,74 @@ export function findOperationLineInSpad(text: string, origin: string, op: string
     return strict ? -1 : originLine
 }
 
+export async function collectAlgebraDirs(
+    fricasExecutablesFeature?: FriCASExecutablesFeature,
+    document?: vscode.TextDocument,
+    spadroot?: string
+): Promise<string[]> {
+    const dirs: string[] = []
+    const seen = new Set<string>()
+    const addDir = (d: string | undefined) => {
+        if (d && !seen.has(d)) {
+            seen.add(d)
+            dirs.push(d)
+        }
+    }
+
+    if (spadroot) {
+        addDir(path.join(spadroot, 'src', 'algebra'))
+    }
+    const exe = fricasExecutablesFeature
+        ? await fricasExecutablesFeature.getActiveFriCASExecutableAsync()
+        : undefined
+    if (exe) {
+        const baseRoot = await exe.getBaseRootFolderPathAsync()
+        addDir(path.join(baseRoot, 'src', 'algebra'))
+    }
+    if (vscode.workspace.workspaceFolders) {
+        for (const folder of vscode.workspace.workspaceFolders) {
+            addDir(path.join(folder.uri.fsPath, 'src', 'algebra'))
+        }
+    }
+    if (document && document.uri.scheme === 'file' && document.fileName.toLowerCase().endsWith('.spad')) {
+        addDir(path.dirname(document.fileName))
+    }
+
+    return dirs
+}
+
+export async function findConstructorLocation(
+    constructorName: string,
+    algebraDirs: string[]
+): Promise<{ file: string, line: number } | undefined> {
+    const abbrevRe = new RegExp(`^\\s*\\)abbrev\\s+\\S+\\s+\\S+\\s+${escapeRegExp(constructorName)}(?:\\s|\\(|$)`)
+    for (const dir of algebraDirs) {
+        if (!(await fs.exists(dir))) { continue }
+        try {
+            const entries = await fsp.readdir(dir)
+            for (const name of entries) {
+                if (!name.toLowerCase().endsWith('.spad')) { continue }
+                const fullPath = path.join(dir, name)
+                try {
+                    const content = await fs.readTextFile(fullPath)
+                    if (!content.includes(constructorName)) { continue }
+                    const lines = content.split(/\r?\n/)
+                    for (let i = 0; i < lines.length; i++) {
+                        if (abbrevRe.test(lines[i])) {
+                            return { file: fullPath, line: i }
+                        }
+                    }
+                } catch {
+                    // Ignore unreadable .spad files
+                }
+            }
+        } catch {
+            // Ignore unreadable directory
+        }
+    }
+    return undefined
+}
+
 export class FriCASDefinitionProvider implements vscode.DefinitionProvider {
     private constructorFileCache = new Map<string, string>()
     private indexedDirs = new Set<string>()

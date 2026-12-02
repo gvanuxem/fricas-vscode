@@ -4,6 +4,8 @@ import * as vscode from 'vscode'
 import { withLanguageClient } from '../extension'
 import { constructCommandString, getVersionedParamsAtPosition, registerCommand } from '../utils'
 import { g_connection, executeInREPL, requestTypeCallTool } from '../interactive/repl'
+import { collectAlgebraDirs, findConstructorLocation } from '../definition'
+import { FriCASExecutablesFeature } from '../fricasexepath'
 
 function openArgs(href: string) {
     const matches = href.match(/^((\w+\:\/\/)?.+?)(?:[\:#](\d+))?$/)
@@ -43,24 +45,41 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
         attrs[aIndex][1] = vscode.Uri.parse(commandUri).toString()
     } else if (aIndex >= 0 && attrs) {
         const href = attrs[aIndex][1]
-        const { uri, line } = openArgs(href)
-        let commandUri
-        if (line === undefined) {
-            commandUri = constructCommandString('vscode.open', uri)
-        } else {
-            commandUri = constructCommandString('language-fricas.openFile', { path: uri.toString(), line })
+        if (!href.startsWith('command:') && !href.startsWith('http://') && !href.startsWith('https://') && !href.startsWith('#')) {
+            const { uri, line } = openArgs(href)
+            let commandUri
+            if (line === undefined) {
+                commandUri = constructCommandString('vscode.open', uri)
+            } else {
+                commandUri = constructCommandString('language-fricas.openFile', { path: uri.toString(), line })
+            }
+            attrs[aIndex][1] = commandUri
         }
-        attrs[aIndex][1] = commandUri
     }
 
     return self.renderToken(tokens, idx, options)
 }
 
-export function activate(context: vscode.ExtensionContext) {
+export function activate(context: vscode.ExtensionContext, fricasExecutablesFeature?: FriCASExecutablesFeature) {
     const provider = new DocumentationViewProvider(context)
 
     context.subscriptions.push(
         registerCommand('language-fricas.show-documentation-pane', () => provider.showDocumentationPane()),
+        registerCommand('language-fricas.open-constructor', async (params: { constructor?: string }) => {
+            const name = params?.constructor?.trim()
+            if (!name) { return }
+            const dirs = await collectAlgebraDirs(fricasExecutablesFeature, vscode.window.activeTextEditor?.document)
+            const loc = await findConstructorLocation(name, dirs)
+            if (loc) {
+                const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(loc.file))
+                const pos = new vscode.Position(loc.line, 0)
+                await vscode.window.showTextDocument(doc, {
+                    selection: new vscode.Range(pos, pos)
+                })
+            } else {
+                provider.findHelp({ searchTerm: name })
+            }
+        }),
         registerCommand('language-fricas.search-documentation', async () => {
             const editor = vscode.window.activeTextEditor
             let defaultQuery = ''
@@ -140,7 +159,7 @@ export class DocumentationViewProvider implements vscode.WebviewViewProvider, vs
         const docAsMD = await this.getDocumentationFromWord(word, false)
         if (!docAsMD || token.isCancellationRequested) { return null }
 
-        const mdString = new vscode.MarkdownString(docAsMD)
+        const mdString = new vscode.MarkdownString(this.formatOperationDocResult(docAsMD))
         const commandUri = vscode.Uri.parse(`command:language-fricas.search-word?${encodeURIComponent(JSON.stringify({ searchTerm: word }))}`)
         mdString.appendMarkdown(`\n\n---\n\n[Show in Documentation Pane](${commandUri.toString()})`)
         mdString.isTrusted = true
@@ -430,6 +449,68 @@ export class DocumentationViewProvider implements vscode.WebviewViewProvider, vs
         })
     }
 
+    public formatOperationDocResult(rawText: string): string {
+        if (!rawText || !rawText.trim()) {
+            return ''
+        }
+        if (!/^Signature:\s+/m.test(rawText) && !/^From:\s+/m.test(rawText)) {
+            return rawText
+        }
+        const lines = rawText.split(/\r?\n/)
+        const out: string[] = []
+        let inWhere = false
+        let sawMeta = false
+        for (const line of lines) {
+            const sigMatch = line.match(/^Signature:\s*(.+)$/)
+            if (sigMatch) {
+                inWhere = false
+                sawMeta = true
+                if (out.length > 0 && out[out.length - 1] !== '') {
+                    out.push('')
+                }
+                out.push(`- **Signature**: \`${sigMatch[1].trim()}\``)
+                continue
+            }
+            const fromMatch = line.match(/^From:\s*(.+)$/)
+            if (fromMatch) {
+                inWhere = false
+                sawMeta = true
+                const origin = fromMatch[1].trim()
+                const ctorMatch = origin.match(/^([A-Z][A-Za-z0-9]*)(.*)$/)
+                const formattedOrigin = ctorMatch
+                    ? `[\`${ctorMatch[1]}\`](${constructCommandString('language-fricas.open-constructor', { constructor: ctorMatch[1] })})${ctorMatch[2] ? `\`${ctorMatch[2]}\`` : ''}`
+                    : `\`${origin}\``
+                out.push(`- **From**: ${formattedOrigin}`)
+                continue
+            }
+            if (/^Where:\s*$/.test(line)) {
+                inWhere = true
+                sawMeta = true
+                out.push(`- **Where**:`)
+                continue
+            }
+            if (inWhere) {
+                const whereEntry = line.match(/^\s+([^:\s]+)\s*:\s*(.+)$/)
+                if (whereEntry) {
+                    out.push(`  - \`${whereEntry[1]}\` : \`${whereEntry[2].trim()}\``)
+                    continue
+                }
+                if (line.trim() === '') {
+                    inWhere = false
+                }
+            }
+            if (line.trim() === '' && sawMeta) {
+                sawMeta = false
+                out.push('')
+                out.push('---')
+                out.push('')
+                continue
+            }
+            out.push(line)
+        }
+        return out.join('\n').replace(/(?:\n---\n\s*)+$/g, '').trim()
+    }
+
     async showDocumentation() {
         const editor = vscode.window.activeTextEditor
         if (!editor) { return }
@@ -508,7 +589,7 @@ export class DocumentationViewProvider implements vscode.WebviewViewProvider, vs
     }
 
     createWebviewHTML(docAsMD: string, query: string = '') {
-        const docAsHTML = md.render(docAsMD)
+        const docAsHTML = md.render(this.formatOperationDocResult(docAsMD))
         if (!this.view) {
             return docAsHTML
         }

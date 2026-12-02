@@ -189,6 +189,29 @@ suite('FriCAS Documentation Browser Helpers', () => {
         assert.ok(formatted.includes('determinant(m)'))
     })
 
+    test('formats operation documentation Signature, From, and Where as markdown bullets', () => {
+        const raw = [
+            'complexNormalize(f) rewrites f.',
+            'Signature: F -> F',
+            'From: ComplexTrigonometricManipulations(R,F)',
+            'Where:',
+            '  R : Join(IntegralDomain,ComparableRepresentation)',
+            '  F : FunctionSpace(Complex(R))',
+            '',
+            'empty() creates an aggregate.',
+            'Signature: () -> %',
+            'From: Aggregate'
+        ].join('\n')
+        const formatted = provider.formatOperationDocResult(raw)
+        assert.ok(formatted.includes('- **Signature**: `F -> F`'))
+        assert.ok(formatted.includes('- **From**: [`ComplexTrigonometricManipulations`](command:language-fricas.open-constructor?'))
+        assert.ok(formatted.includes('- **Where**:'))
+        assert.ok(formatted.includes('  - `R` : `Join(IntegralDomain,ComparableRepresentation)`'))
+        assert.ok(formatted.includes('  - `F` : `FunctionSpace(Complex(R))`'))
+        assert.ok(formatted.includes('---'))
+        assert.ok(formatted.includes('- **From**: [`Aggregate`](command:language-fricas.open-constructor?'))
+    })
+
     test('filters evaluation errors in cleanReplDocResult', () => {
         assert.strictEqual((provider as any).cleanReplDocResult('Evaluation Error: invalid pattern'), '')
         assert.strictEqual((provider as any).cleanReplDocResult('>> Error: something'), '')
