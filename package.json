@@ -222,6 +222,10 @@
                 "title": "FriCAS: Delete All Plots"
             },
             {
+                "command": "language-fricas.notebook.togglePlotPane",
+                "title": "FriCAS: Toggle Notebook Plot Pane"
+            },
+            {
                 "command": "language-fricas.executeCell",
                 "title": "FriCAS: Execute Code Cell in REPL"
             },
@@ -663,6 +667,11 @@
                     "type": "boolean",
                     "default": true,
                     "description": "Display plots within VS Code. Might require a restart of the FriCAS process."
+                },
+                "fricas.notebook.usePlotPane": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Route plots from FriCAS Notebook cells to the dedicated Plot Pane instead of inline cell output."
                 },
                 "fricas.showRuntimeDiagnostics": {
                     "type": "boolean",

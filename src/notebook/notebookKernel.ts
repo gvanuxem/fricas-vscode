@@ -137,9 +137,16 @@ export class FriCASKernel {
                             if (!g_connection) {
                                 throw new Error('Could not connect to FriCAS Language Server.')
                             }
-                            setActiveNotebookDisplayHandler((params) => {
-                                this.appendCellOutput([{ mimetype: params.kind, data: params.data }])
-                            })
+                            const usePlotPaneForNotebook = vscode.workspace
+                                .getConfiguration('fricas')
+                                .get<boolean>('notebook.usePlotPane', false)
+                            setActiveNotebookDisplayHandler(
+                                usePlotPaneForNotebook
+                                    ? null
+                                    : (params) => {
+                                        this.appendCellOutput([{ mimetype: params.kind, data: params.data }])
+                                    }
+                            )
                             const result = await g_connection.sendRequest(
                                 requestTypeCallTool,
                                 {

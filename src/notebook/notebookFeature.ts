@@ -57,7 +57,25 @@ export class FriCASNotebookFeature {
             ),
             registerCommand('language-fricas.restartKernel', (node) =>
                 this.restartKernel(node)
+            ),
+            registerCommand('language-fricas.notebook.togglePlotPane', () =>
+                this.toggleNotebookPlotPane()
             )
+        )
+    }
+
+    private async toggleNotebookPlotPane() {
+        const config = vscode.workspace.getConfiguration('fricas')
+        const next = !config.get<boolean>('notebook.usePlotPane', false)
+        const inspected = config.inspect<boolean>('notebook.usePlotPane')
+        const target = inspected?.workspaceValue !== undefined
+            ? vscode.ConfigurationTarget.Workspace
+            : vscode.ConfigurationTarget.Global
+        await config.update('notebook.usePlotPane', next, target)
+        vscode.window.showInformationMessage(
+            next
+                ? 'FriCAS Notebook plots will now be displayed in the dedicated Plot Pane.'
+                : 'FriCAS Notebook plots will now be displayed inline in notebook cells.'
         )
     }
 
